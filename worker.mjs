@@ -1,5 +1,5 @@
 export default {async fetch(req,{BUCKET:b}){
- const headers={'Access-Control-Allow-Origin':'https://pirnykva.github.io','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'X-Mark, If-None-Match','Access-Control-Expose-Headers':'ETag','Access-Control-Max-Age':'86400'}
+ const headers={'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Origin':'https://pirnykva.github.io','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'X-Mark, If-None-Match','Access-Control-Expose-Headers':'ETag','Access-Control-Max-Age':'86400'}
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers})
  const result=await handle(req,b)
  for(const [k,v] of Object.entries(headers))result.headers.set(k,v)
