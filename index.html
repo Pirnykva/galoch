@@ -11,7 +11,7 @@ section{border:2px solid;background:white;border-radius:18px;overflow:hidden;box
 <path stroke-width="8" d="M42 36l12 11L94 7"/><path d="M39 56v5m31-5v5M48 63q7 10 14 0M5 37l-2-6m2 6 6-5m103 6-4-6m4 6 4-5"/></svg>
 <div><h1>Миллион галочек</h1><p>Одно поле для всех. Нажми на клетку, чтобы оставить галочку.</p></div></div>
 <aside>Отмечено<div><strong id=count>—</strong> <span>/ 1 000 000</span></div><progress id=bar max=1000000 value=0></progress></aside></header>
-<section><nav><div class=row><button id=random><svg width=21 height=21 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="2" y="2" width="20" height="20" rx="5"/><path stroke-linecap="round" d="M7 7h.1M17 7h.1M12 12h.1M7 17h.1M17 17h.1"/></svg>Случайное место</button><output id=coords></output></div>
+<div id="login" hidden style="padding:14px;background:#ffd6e9;border-radius:12px;margin-bottom:14px">Нет связи с общим полем. <a style="color:inherit;font-weight:bold" href="https://million-galochek.pir-nukvan.chatgpt.site/">Открыть поле через ChatGPT</a></div><section><nav><div class=row><button id=random><svg width=21 height=21 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="2" y="2" width="20" height="20" rx="5"/><path stroke-linecap="round" d="M7 7h.1M17 7h.1M12 12h.1M7 17h.1M17 17h.1"/></svg>Случайное место</button><output id=coords></output></div>
 <div class=row><button id=minus aria-label="Уменьшить">−</button><button id=zoom title="Сбросить масштаб">100%</button><button id=plus aria-label="Увеличить">+</button></div></nav>
 <div id=box><div id=plane><canvas id=grid></canvas></div></div></section>
 <footer><div id=status>Подключение…</div><div>1 000 × 1 000</div></footer></main>
@@ -50,7 +50,7 @@ async function sync(){
  if(busy)return
  busy=true
  try{
- let r=await fetch(api+'/field',{headers:etag?{'If-None-Match':etag}:{}})
+ let r=await fetch(api+'/field',{credentials:'include',headers:etag?{'If-None-Match':etag}:{}})
  if(r.status!=304){
  if(!r.ok)throw Error()
  let data=new Uint8Array(await r.arrayBuffer())
@@ -58,13 +58,13 @@ async function sync(){
  bits=data;etag=r.headers.get('etag');total=0
  for(let n of bits)while(n){total++;n&=n-1}
  draw()}
- if(!pending.size)message('Поле синхронизировано',true)
- }catch{message('Нет связи. Повторяем…')}finally{busy=false}
+ login.hidden=true;if(!pending.size)message('Поле синхронизировано',true)
+ }catch{if(api)login.hidden=false;message('Нет связи. Повторяем…')}finally{busy=false}
 }
 grid.onclick=async e=>{
- let i=cell(e);if(marked(i)||pending.has(i))return
+ if(!login.hidden){location.href=api;return}let i=cell(e);if(marked(i)||pending.has(i))return
  pending.add(i);draw();message('Сохраняем…')
- try{let r=await fetch(api+'/field?i='+i,{method:'POST',headers:{'X-Mark':'1'}})
+ try{let r=await fetch(api+'/field?i='+i,{method:'POST',credentials:'include',headers:{'X-Mark':'1'}})
  if(!r.ok)throw Error()
  if(!marked(i)){bits[i>>3]|=1<<(i%8);total++}
  message('Галочка сохранена',true)
