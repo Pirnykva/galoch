@@ -1,24 +1,17 @@
 <!doctype html><html lang="ru"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Миллион галочек</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#faf9f5;color:#181819;font:16px Arial,sans-serif;--pink:#ff80bd}main{width:min(94%,1500px);margin:auto}header,nav,footer,.row,button{display:flex;align-items:center;gap:12px}header,nav,footer{justify-content:space-between}header{padding:34px 0 28px}h1{font-size:clamp(30px,4.5vw,76px);letter-spacing:-.065em;margin:0;font-weight:900}p{margin:9px 0 0;color:#535255}svg{flex:none}header svg{width:clamp(80px,9vw,142px);transform:rotate(-8deg)}aside{min-width:235px;font-size:14px}strong{font-size:28px;letter-spacing:-1px}aside div{margin:6px 0}aside span{font:bold 18px monospace;color:#79787a}progress{appearance:none;width:100%;height:13px;border:2px solid;border-radius:8px;overflow:hidden;background:white}progress::-webkit-progress-bar{background:white}progress::-webkit-progress-value{background:var(--pink)}
-section{border:2px solid;background:white;border-radius:18px;overflow:hidden;box-shadow:3px 4px}nav{padding:14px 19px;border-bottom:2px solid;background:#fff}button{background:white;color:inherit;border:2px solid;border-radius:10px;height:42px;min-width:42px;justify-content:center;font:bold 15px Arial;cursor:pointer}button:hover{background:#ffe5f2}button:active{transform:translateY(2px);box-shadow:none!important}#random{background:var(--pink);padding:0 16px;box-shadow:2px 2px}#random:hover{background:#ff99ca}#zoom,output{font:bold 15px monospace}#zoom{border:0;padding:0}#box{height:max(420px,calc(100dvh - 315px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}canvas{position:sticky;left:0;top:0;display:block;cursor:pointer}footer{font-size:14px;padding:17px 2px;color:#59585b}#status:before{content:'';display:inline-block;width:9px;height:9px;background:#999;border-radius:100%;margin-right:7px}#status.ok:before{background:#2cba73}#minus,#plus{font-size:23px}output{margin-left:12px}
-@media(max-width:760px){header{flex-wrap:wrap;padding:20px 0}aside{width:100%;display:flex;align-items:center;gap:8px}aside div{white-space:nowrap}strong{font-size:20px}aside span{font-size:13px}p,footer{font-size:12px}nav{padding:10px}output{display:none}.row{gap:6px}#random{font-size:13px;padding:0 8px}#box{height:calc(100dvh - 295px)}header svg{width:62px}main{width:95%}h1{font-size:7.7vw}}
+body{margin:0;background:#fff;font:14px Arial,sans-serif}
+#box{height:100dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#plane{width:32000px;height:32000px}
+canvas{display:block;position:sticky;top:0;left:0;cursor:pointer}
+#status:not(:empty){position:fixed;bottom:14px;left:14px;background:#222;color:white;padding:9px 14px;border-radius:10px;pointer-events:none}
 </style>
-<main><header><div class=row>
-<svg viewBox="0 0 120 110" fill="none" stroke="#181819" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-<path d="M46 79L29 97H15M66 80L79 102H92M24 55Q4 59 6 37M89 53Q110 62 114 38"/><path fill="#181819" d="M10 98Q14 85 30 97ZM79 102Q94 89 98 102Z"/>
-<rect x="25" y="20" width="68" height="66" rx="14" fill="#181819"/><rect x="21" y="15" width="68" height="66" rx="14" fill="#ff80bd"/>
-<path stroke-width="8" d="M42 36l12 11L94 7"/><path d="M39 56v5m31-5v5M48 63q7 10 14 0M5 37l-2-6m2 6 6-5m103 6-4-6m4 6 4-5"/></svg>
-<div><h1>Миллион галочек</h1><p>Одно поле для всех. Нажми на клетку, чтобы оставить галочку.</p></div></div>
-<aside>Отмечено<div><strong id=count>—</strong> <span>/ 1 000 000</span></div><progress id=bar max=1000000 value=0></progress></aside></header>
-<div id="login" hidden style="padding:14px;background:#ffd6e9;border-radius:12px;margin-bottom:14px">Нет связи с общим полем. <a style="color:inherit;font-weight:bold" href="https://million-galochek.pir-nukvan.chatgpt.site/">Открыть поле через ChatGPT</a></div><section><nav><div class=row><button id=random><svg width=21 height=21 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="2" y="2" width="20" height="20" rx="5"/><path stroke-linecap="round" d="M7 7h.1M17 7h.1M12 12h.1M7 17h.1M17 17h.1"/></svg>Случайное место</button><output id=coords></output></div>
-<div class=row><button id=minus aria-label="Уменьшить">−</button><button id=zoom title="Сбросить масштаб">100%</button><button id=plus aria-label="Увеличить">+</button></div></nav>
-<div id=box><div id=plane><canvas id=grid></canvas></div></div></section>
-<footer><div id=status>Подключение…</div><div>1 000 × 1 000</div></footer></main>
+<div id="box"><div id="plane"><canvas id="grid" aria-label="Общее поле галочек"></canvas></div></div>
+<div id="status" role="status"></div>
 <script>
 const api=location.hostname==='pirnykva.github.io'?'https://million-galochek.pir-nukvan.chatgpt.site':''
-const ctx=grid.getContext('2d'),pending=new Set(),state=document.querySelector('#status')
-let bits=new Uint8Array(125000),step=32,etag='',hover=-1,total=0,busy=false
+const ctx=grid.getContext('2d'),pending=new Map(),state=document.querySelector('#status')
+let bits=new Uint8Array(125000),step=32,etag='',hover=-1,revision=0,busy=false
 function marked(i){return bits[i>>3]&(1<<(i%8))}
 function draw(){
  const w=box.clientWidth,h=box.clientHeight,d=devicePixelRatio,l=box.scrollLeft,t=box.scrollTop
@@ -28,47 +21,64 @@ function draw(){
  let k=step/32
  for(let y=Math.floor(t/step);y<1000&&y*step<t+h;y++)
  for(let x=Math.floor(l/step);x<1000&&x*step<l+w;x++){
- let i=y*1000+x,on=marked(i)||pending.has(i)
+ let i=y*1000+x,on=pending.get(i)??marked(i)
  ctx.setTransform(k*d,0,0,k*d,(x*step-l)*d,(y*step-t)*d)
  ctx.beginPath();ctx.roundRect(5,5,22,22,5);ctx.strokeStyle=on||i==hover?'#181819':'#9b9b9e';ctx.lineWidth=1.8
  if(on||i==hover){ctx.fillStyle=on?'#ff80bd':'#ffe0ef';ctx.fill()}
  ctx.stroke()
  if(on){ctx.beginPath();ctx.moveTo(10,16);ctx.lineTo(14,20);ctx.lineTo(22,11);ctx.lineWidth=3;ctx.stroke()}
  }
- let i=hover>=0?hover:Math.floor(t/step)*1000+Math.floor(l/step)
- coords.value='X: '+(i%1000+1)+'   Y: '+(Math.floor(i/1000)+1)
- bar.value=total;count.textContent=total.toLocaleString('ru')
+
 }
-function scale(s){let r=s/step;step=s;plane.style.width=plane.style.height=s*1000+'px';box.scrollTo(box.scrollLeft*r,box.scrollTop*r);zoom.textContent=s/32*100+'%';draw()}
-minus.onclick=()=>scale(Math.max(16,step-8));plus.onclick=()=>scale(Math.min(64,step+8));zoom.onclick=()=>scale(32)
-random.onclick=()=>box.scrollTo(Math.random()*(1000*step-box.clientWidth),Math.random()*(1000*step-box.clientHeight))
-box.onscroll=()=>{hover=-1;draw()};new ResizeObserver(draw).observe(box);scale(step)
+box.onscroll=()=>{hover=-1;draw()}
+new ResizeObserver(draw).observe(box)
+draw()
 function cell(e){return Math.floor((e.offsetY+box.scrollTop)/step)*1000+Math.floor((e.offsetX+box.scrollLeft)/step)}
 grid.onpointermove=e=>{hover=cell(e);draw()};grid.onpointerleave=()=>{hover=-1;draw()}
-function message(s,ok=false){state.textContent=s;state.className=ok?'ok':''}
 async function sync(){
- if(busy)return
+ if(busy||pending.size)return
  busy=true
+ const version=revision
  try{
- let r=await fetch(api+'/field',{credentials:'include',headers:etag?{'If-None-Match':etag}:{}})
- if(r.status!=304){
- if(!r.ok)throw Error()
- let data=new Uint8Array(await r.arrayBuffer())
- if(data.length!=125000)throw Error()
- bits=data;etag=r.headers.get('etag');total=0
- for(let n of bits)while(n){total++;n&=n-1}
- draw()}
- login.hidden=true;if(!pending.size)message('Поле синхронизировано',true)
- }catch{if(api)login.hidden=false;message('Нет связи. Повторяем…')}finally{busy=false}
+  const r=await fetch(api+'/field',{headers:etag?{'If-None-Match':etag}:{},signal:AbortSignal.timeout(10000)})
+  if(r.status!==304){
+   if(!r.ok)throw Error()
+   const data=new Uint8Array(await r.arrayBuffer())
+   if(data.length!==125000)throw Error()
+   if(version!==revision)return
+   bits=data
+   etag=r.headers.get('etag')
+   draw()
+  }
+  if(version===revision)state.textContent=''
+ }catch{state.textContent='Нет связи. Повторяем…'}
+ finally{busy=false}
 }
-grid.onclick=async e=>{
- if(!login.hidden){location.href=api;return}let i=cell(e);if(marked(i)||pending.has(i))return
- pending.add(i);draw();message('Сохраняем…')
- try{let r=await fetch(api+'/field?i='+i,{method:'POST',credentials:'include',headers:{'X-Mark':'1'}})
- if(!r.ok)throw Error()
- if(!marked(i)){bits[i>>3]|=1<<(i%8);total++}
- message('Галочка сохранена',true)
- }catch{message('Не удалось сохранить. Нажми ещё раз.')}finally{pending.delete(i);draw()}
+async function save(i){
+ while(pending.has(i)){
+  const value=pending.get(i)
+  try{
+   const r=await fetch(api+'/field?i='+i,{method:'POST',headers:{'X-Mark':value?'1':'0'},signal:AbortSignal.timeout(10000)})
+   if(!r.ok||await r.text()!=='ok')throw Error()
+   const mask=1<<(i%8)
+   if(value)bits[i>>3]|=mask
+   else bits[i>>3]&=~mask
+   if(pending.get(i)===value)pending.delete(i)
+   etag=''
+  }catch{
+   pending.delete(i)
+   state.textContent='Не удалось сохранить. Нажми ещё раз.'
+  }
+  draw()
+ }
+}
+grid.onclick=e=>{
+ const i=cell(e)
+ const saving=pending.has(i)
+ pending.set(i,!(pending.get(i)??marked(i)))
+ revision++
+ draw()
+ if(!saving)save(i)
 }
 sync();setInterval(()=>{if(!document.hidden)sync()},2000);document.onvisibilitychange=sync
 </script></html>
