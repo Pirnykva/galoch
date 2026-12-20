@@ -9,7 +9,7 @@ canvas{display:block;position:sticky;top:0;left:0;cursor:pointer}
 <div id="box"><div id="plane"><canvas id="grid" aria-label="Общее поле галочек"></canvas></div></div>
 <div id="status" role="status"></div>
 <script type="module">
-import {topic,apply} from './relay.mjs'
+import {topic,apply} from './relay.mjs?v=2'
 const snapshot='https://raw.githubusercontent.com/Pirnykva/galoch/field/field.bin'
 const grid=document.getElementById('grid'),box=document.getElementById('box')
 const ctx=grid.getContext('2d'),pending=new Map(),state=document.querySelector('#status')
@@ -39,6 +39,18 @@ function cell(e){return Math.floor((e.offsetY+box.scrollTop)/step)*1000+Math.flo
 grid.onpointermove=e=>{hover=cell(e);draw()};grid.onpointerleave=()=>{hover=-1;draw()}
 let ready=false,timer,stream
 const queue=new Map(),waiting=new Map()
+const key='galoch:outbox'
+function persist(){
+ try{localStorage.setItem(key,JSON.stringify([...pending]))}catch{}
+}
+try{
+ for(const [i,c] of JSON.parse(localStorage.getItem(key)||'[]')){
+  if(Number.isInteger(i)&&i>=0&&i<1e6&&typeof c.value==='boolean'){
+   pending.set(i,c)
+   queue.set(i,c)
+  }
+ }
+}catch{}
 function receive(event){
  const {message}=JSON.parse(event.data)
  apply(bits,message)
@@ -49,6 +61,8 @@ function receive(event){
   for(const [i,change] of batch.changes){
    if(pending.get(i)===change)pending.delete(i)
   }
+  persist()
+  if(queue.size)timer=setTimeout(flush,650)
   state.textContent=''
  }
  draw()
@@ -61,14 +75,18 @@ async function connect(){
   if(data.length!==125000)throw Error()
   bits=data
   draw()
+  const history=await fetch(topic+'/json?poll=1&since=all',{cache:'no-store',signal:AbortSignal.timeout(10000)})
+  if(!history.ok)throw Error()
+  for(const data of (await history.text()).split('\n'))if(data)receive({data})
+  ready=true
+  state.textContent=''
+  if(queue.size)flush()
   stream=new EventSource(topic+'/sse?since=all')
   stream.onmessage=receive
   stream.onopen=()=>{ready=true;state.textContent=''}
   stream.onerror=()=>{
-   ready=false
-   state.textContent='Нет связи. Подключаемся…'
    stream.close()
-   setTimeout(connect,5000)
+   setTimeout(connect,15000)
   }
  }catch{
   state.textContent='Не удалось загрузить поле. Повторяем…'
@@ -77,31 +95,38 @@ async function connect(){
 }
 function flush(){
  clearTimeout(timer)
- const changes=new Map(queue)
- queue.clear()
+ if(!queue.size||waiting.size)return
+ const changes=new Map([...queue].slice(0,100))
+ for(const i of changes.keys())queue.delete(i)
  const message=[...changes].map(([i,c])=>Number(c.value)+':'+i).join(',')+',#'+crypto.randomUUID()
  const timeout=setTimeout(()=>{
   waiting.delete(message)
-  for(const [i,c] of changes)if(pending.get(i)===c)pending.delete(i)
-  state.textContent='Нет подтверждения записи. Проверь поле и попробуй снова.'
+  for(const [i,c] of changes)if(pending.get(i)===c)queue.set(i,c)
+  state.textContent='Нет подтверждения. Повторяем отправку…'
+  timer=setTimeout(flush,15000)
   draw()
  },15000)
  waiting.set(message,{changes,timeout})
- // A receipt comes through the shared stream, not the opaque HTTP response.
- fetch(topic+'/publish?message='+encodeURIComponent(message),{
-  mode:'no-cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',keepalive:true
- }).catch(()=>{state.textContent='Ошибка отправки'})
+ fetch(topic,{method:'POST',body:message,credentials:'omit',keepalive:true,signal:AbortSignal.timeout(12000)})
+ .then(async response=>{
+  if(!response.ok)throw Error()
+  const data=await response.text()
+  if(JSON.parse(data).message!==message)throw Error()
+  if(waiting.has(message))receive({data})
+ }).catch(()=>{if(waiting.has(message))state.textContent='Ошибка отправки'})
 }
 grid.onclick=e=>{
  if(!ready){state.textContent='Подключаемся…';return}
  const i=cell(e)
  const change={value:!(pending.get(i)?.value??marked(i))}
  pending.set(i,change)
+ persist()
  queue.set(i,change)
  draw()
  if(queue.size===1){clearTimeout(timer);timer=setTimeout(flush,650)}
  if(queue.size>=100)flush()
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&queue.size)flush()})
+window.addEventListener('pagehide',flush)
 connect()
 </script></html>

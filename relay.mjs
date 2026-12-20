@@ -1,4 +1,4 @@
-export const topic='https://ntfy.sh/pirnykva-galoch-v1'
+export const topic='https://ntfy.adminforge.de/pirnykva-galoch-v2'
 
 export function apply(bits, message) {
   if(typeof message!=='string'||message.length>4000) return
