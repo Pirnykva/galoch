@@ -8,10 +8,12 @@ canvas{display:block;position:sticky;top:0;left:0;cursor:pointer}
 </style>
 <div id="box"><div id="plane"><canvas id="grid" aria-label="Общее поле галочек"></canvas></div></div>
 <div id="status" role="status"></div>
-<script>
-const api=location.hostname==='pirnykva.github.io'?'https://million-galochek.pir-nukvan.chatgpt.site':''
+<script type="module">
+import {topic,apply} from './relay.mjs'
+const snapshot='https://raw.githubusercontent.com/Pirnykva/galoch/field/field.bin'
+const grid=document.getElementById('grid'),box=document.getElementById('box')
 const ctx=grid.getContext('2d'),pending=new Map(),state=document.querySelector('#status')
-let bits=new Uint8Array(125000),step=32,etag='',hover=-1,revision=0,busy=false
+let bits=new Uint8Array(125000),step=32,hover=-1
 function marked(i){return bits[i>>3]&(1<<(i%8))}
 function draw(){
  const w=box.clientWidth,h=box.clientHeight,d=devicePixelRatio,l=box.scrollLeft,t=box.scrollTop
@@ -21,7 +23,7 @@ function draw(){
  let k=step/32
  for(let y=Math.floor(t/step);y<1000&&y*step<t+h;y++)
  for(let x=Math.floor(l/step);x<1000&&x*step<l+w;x++){
- let i=y*1000+x,on=pending.get(i)??marked(i)
+ let i=y*1000+x,on=pending.get(i)?.value??marked(i)
  ctx.setTransform(k*d,0,0,k*d,(x*step-l)*d,(y*step-t)*d)
  ctx.beginPath();ctx.roundRect(5,5,22,22,5);ctx.strokeStyle=on||i==hover?'#181819':'#9b9b9e';ctx.lineWidth=1.8
  if(on||i==hover){ctx.fillStyle=on?'#ff80bd':'#ffe0ef';ctx.fill()}
@@ -35,50 +37,71 @@ new ResizeObserver(draw).observe(box)
 draw()
 function cell(e){return Math.floor((e.offsetY+box.scrollTop)/step)*1000+Math.floor((e.offsetX+box.scrollLeft)/step)}
 grid.onpointermove=e=>{hover=cell(e);draw()};grid.onpointerleave=()=>{hover=-1;draw()}
-async function sync(){
- if(busy||pending.size)return
- busy=true
- const version=revision
- try{
-  const r=await fetch(api+'/field',{headers:etag?{'If-None-Match':etag}:{},signal:AbortSignal.timeout(10000)})
-  if(r.status!==304){
-   if(!r.ok)throw Error()
-   const data=new Uint8Array(await r.arrayBuffer())
-   if(data.length!==125000)throw Error()
-   if(version!==revision)return
-   bits=data
-   etag=r.headers.get('etag')
-   draw()
+let ready=false,timer,stream
+const queue=new Map(),waiting=new Map()
+function receive(event){
+ const {message}=JSON.parse(event.data)
+ apply(bits,message)
+ const batch=waiting.get(message)
+ if(batch){
+  clearTimeout(batch.timeout)
+  waiting.delete(message)
+  for(const [i,change] of batch.changes){
+   if(pending.get(i)===change)pending.delete(i)
   }
-  if(version===revision)state.textContent=''
- }catch{state.textContent='Нет связи. Повторяем…'}
- finally{busy=false}
+  state.textContent=''
+ }
+ draw()
 }
-async function save(i){
- while(pending.has(i)){
-  const value=pending.get(i)
-  try{
-   const r=await fetch(api+'/field?i='+i,{method:'POST',headers:{'X-Mark':value?'1':'0'},signal:AbortSignal.timeout(10000)})
-   if(!r.ok||await r.text()!=='ok')throw Error()
-   const mask=1<<(i%8)
-   if(value)bits[i>>3]|=mask
-   else bits[i>>3]&=~mask
-   if(pending.get(i)===value)pending.delete(i)
-   etag=''
-  }catch{
-   pending.delete(i)
-   state.textContent='Не удалось сохранить. Нажми ещё раз.'
-  }
+async function connect(){
+ try{
+  const response=await fetch(snapshot,{cache:'no-store',signal:AbortSignal.timeout(15000)})
+  if(!response.ok)throw Error()
+  const data=new Uint8Array(await response.arrayBuffer())
+  if(data.length!==125000)throw Error()
+  bits=data
   draw()
+  stream=new EventSource(topic+'/sse?since=all')
+  stream.onmessage=receive
+  stream.onopen=()=>{ready=true;state.textContent=''}
+  stream.onerror=()=>{
+   ready=false
+   state.textContent='Нет связи. Подключаемся…'
+   stream.close()
+   setTimeout(connect,5000)
+  }
+ }catch{
+  state.textContent='Не удалось загрузить поле. Повторяем…'
+  setTimeout(connect,5000)
  }
 }
-grid.onclick=e=>{
- const i=cell(e)
- const saving=pending.has(i)
- pending.set(i,!(pending.get(i)??marked(i)))
- revision++
- draw()
- if(!saving)save(i)
+function flush(){
+ clearTimeout(timer)
+ const changes=new Map(queue)
+ queue.clear()
+ const message=[...changes].map(([i,c])=>Number(c.value)+':'+i).join(',')+',#'+crypto.randomUUID()
+ const timeout=setTimeout(()=>{
+  waiting.delete(message)
+  for(const [i,c] of changes)if(pending.get(i)===c)pending.delete(i)
+  state.textContent='Нет подтверждения записи. Проверь поле и попробуй снова.'
+  draw()
+ },15000)
+ waiting.set(message,{changes,timeout})
+ // A receipt comes through the shared stream, not the opaque HTTP response.
+ fetch(topic+'/publish?message='+encodeURIComponent(message),{
+  mode:'no-cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',keepalive:true
+ }).catch(()=>{state.textContent='Ошибка отправки'})
 }
-sync();setInterval(()=>{if(!document.hidden)sync()},2000);document.onvisibilitychange=sync
+grid.onclick=e=>{
+ if(!ready){state.textContent='Подключаемся…';return}
+ const i=cell(e)
+ const change={value:!(pending.get(i)?.value??marked(i))}
+ pending.set(i,change)
+ queue.set(i,change)
+ draw()
+ if(queue.size===1){clearTimeout(timer);timer=setTimeout(flush,650)}
+ if(queue.size>=100)flush()
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&queue.size)flush()})
+connect()
 </script></html>
